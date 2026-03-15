@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+
+<body>
+    <h1>Invoice Voice App</h1>
+
+    <script src="http://localhost:8000/sdk/voice-agent-sdk.js"></script>
+    <script>
+        const agent = VoiceAgent.init({
+            serverUrl: "ws://localhost:8000",
+            agentId: "hey",
+            widget: true,
+            title: "Invoice Assistant",
+
+            onTranscript: (text) => {
+                log("You: " + text);
+            },
+
+            onResponse: (token, fullText) => {
+                // Streaming tokens — update the draft
+                document.getElementById("draft").innerText = "Agent: " + fullText;
+            },
+
+            onTurnDone: () => {
+                document.getElementById("draft").innerText = "";
+            },
+
+            onAction: async (action) => {
+                // ── Action detected! Process it in your backend ──
+                log("⚡ Action: " + action.name + " → " + JSON.stringify(action.data));
+                document.getElementById("actions").innerText =
+                    JSON.stringify(action.data, null, 2);
+
+                // Call YOUR API to actually create the invoice
+                try {
+                    const res = await fetch("/api/invoices", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(action.data),
+                    });
+                    const invoice = await res.json();
+
+                    // ── Send the result back — agent will speak about it ──
+                    agent.sendActionResult(
+                        action.actionId,
+                        `Invoice ${invoice.id} created. Amount: ₹${invoice.amount}`
+                    );
+                    log("✅ Sent result back to agent");
+                } catch (err) {
+                    // Tell the agent something went wrong
+                    agent.sendActionResult(
+                        action.actionId,
+                        "Failed to create invoice: " + err.message
+                    );
+                }
+            },
+
+            onCallData: (data) => {
+                document.getElementById("extraction").innerText =
+                    JSON.stringify(data, null, 2);
+            },
+
+            onError: (err) => log("❌ " + err.message),
+        });
+
+        // ── Inject button: push instructions mid-call ──
+        function askForEmail() {
+            agent.inject("Ask the user for their email address to send the invoice");
+        }
+
+        function addContext() {
+            // Silent injection — no speech, just adds context
+            agent.inject("Note: this customer has a 10% loyalty discount", false);
+        }
+
+        function log(msg) {
+            document.getElementById("log").innerText += msg + "\n";
+        }
+    </script>
+
+    <h3>Transcript</h3>
+    <pre id="log"></pre>
+    <p id="draft" style="color: gray; font-style: italic;"></p>
+
+    <h3>Live Actions</h3>
+    <pre id="actions">No actions detected yet</pre>
+
+    <h3>Post-Call Extraction</h3>
+    <pre id="extraction">Call not ended yet</pre>
+
+    <h3>Inject Controls</h3>
+    <button onclick="askForEmail()">Ask for Email</button>
+    <button onclick="addContext()">Add Loyalty Discount (silent)</button>
+</body>
+
+</html>
